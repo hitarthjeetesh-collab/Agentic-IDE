@@ -1,0 +1,118 @@
+import type { Theme } from './schema';
+
+const shared = {
+  typography: {
+    fontSans: "'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    fontMono: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
+    sizeXs: 11,
+    sizeSm: 12,
+    sizeMd: 13,
+    sizeLg: 15,
+    sizeXl: 20,
+    weightRegular: 400,
+    weightMedium: 500,
+    weightSemibold: 600,
+    lineHeightTight: 1.3,
+    lineHeightNormal: 1.5,
+  },
+  spacing: { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
+  radius: { sm: 4, md: 6, lg: 10, xl: 16, full: 9999 },
+  border: { hairline: 1, strong: 2 },
+  motion: {
+    durationInstant: 80,
+    durationFast: 140,
+    durationNormal: 220,
+    durationSlow: 340,
+    durationOrbBase: 360,
+    durationOrbDistanceScale: 220,
+    easeStandard: 'cubic-bezier(0.2, 0, 0, 1)',
+    easeEnter: 'cubic-bezier(0.05, 0.7, 0.1, 1)',
+    easeExit: 'cubic-bezier(0.3, 0, 0.8, 0.15)',
+  },
+  component: {
+    controlHeight: 30,
+    controlHeightSmall: 24,
+    tabHeight: 34,
+    panelHeaderHeight: 32,
+    statusBarHeight: 24,
+    titleBarHeight: 40,
+    orbIdleSize: 28,
+    orbActiveSize: 44,
+    scrollbarWidth: 10,
+  },
+} as const;
+
+/** Default visual identity: smoked glass, obsidian, graphite and restrained ice-blue. */
+export const obsidianTheme: Theme = {
+  schemaVersion: 1,
+  id: 'obsidian',
+  name: 'Obsidian',
+  base: 'dark',
+  tokens: {
+    ...shared,
+    color: {
+      canvas: '#080a0d',
+      surface: '#0e1116',
+      elevated: '#151a21',
+      overlay: '#1b222b',
+      editor: '#0b0e12',
+      terminal: '#080b0e',
+      borderSubtle: '#1f2731',
+      borderStrong: '#33404e',
+      textPrimary: '#e8eef5',
+      textSecondary: '#a8b5c4',
+      textMuted: '#708090',
+      accentPrimary: '#7fb8e6',
+      accentHover: '#9acbf2',
+      accentMuted: '#27445c',
+      danger: '#ef7b78',
+      warning: '#e3b267',
+      success: '#79c7a5',
+      info: '#7fb8e6',
+    },
+    shadow: {
+      subtle: '0 1px 2px rgba(0, 0, 0, 0.35)',
+      raised: '0 8px 24px rgba(0, 0, 0, 0.42)',
+      overlay: '0 18px 48px rgba(0, 0, 0, 0.55)',
+    },
+    material: { blurSm: 8, blurMd: 16, blurLg: 28, surfaceOpacity: 0.86, overlayOpacity: 0.94 },
+  },
+};
+
+export const frostTheme: Theme = {
+  schemaVersion: 1,
+  id: 'frost',
+  name: 'Frost',
+  base: 'light',
+  tokens: {
+    ...shared,
+    color: {
+      canvas: '#eef2f6',
+      surface: '#f7f9fb',
+      elevated: '#ffffff',
+      overlay: '#ffffff',
+      editor: '#ffffff',
+      terminal: '#f4f6f8',
+      borderSubtle: '#dce3ea',
+      borderStrong: '#b9c5d1',
+      textPrimary: '#131a22',
+      textSecondary: '#485666',
+      textMuted: '#748291',
+      accentPrimary: '#276b9e',
+      accentHover: '#1f5884',
+      accentMuted: '#cfe2f1',
+      danger: '#b93838',
+      warning: '#9a6413',
+      success: '#237a5b',
+      info: '#276b9e',
+    },
+    shadow: {
+      subtle: '0 1px 2px rgba(22, 35, 50, 0.08)',
+      raised: '0 8px 24px rgba(22, 35, 50, 0.12)',
+      overlay: '0 18px 48px rgba(22, 35, 50, 0.18)',
+    },
+    material: { blurSm: 8, blurMd: 16, blurLg: 28, surfaceOpacity: 0.9, overlayOpacity: 0.96 },
+  },
+};
+
+export const defaultThemes: readonly Theme[] = [obsidianTheme, frostTheme];

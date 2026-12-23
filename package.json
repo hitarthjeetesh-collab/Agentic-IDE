@@ -1,0 +1,31 @@
+{
+  "name": "agentic-ide",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/desktop/tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:backend": "tsx apps/backend/src/main.ts",
+    "dev:host": "tsx apps/workspace-host/src/main.ts",
+    "dev:bootstrap": "tsx apps/bootstrap/src/main.ts",
+    "build:desktop": "npm run build --workspace @agentic-ide/desktop",
+    "start:desktop": "npm run start --workspace @agentic-ide/desktop",
+    "package:backend": "node apps/backend/scripts/package.mjs",
+    "build:all": "npm run package:backend && npm run build:desktop"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "tsx": "^4.20.0",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
