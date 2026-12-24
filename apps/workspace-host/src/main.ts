@@ -11,8 +11,21 @@ async function main(): Promise<void> {
     profileRoot,
     ...(name ? { name } : {}),
     discoveryEnabled: process.env.AGENTIC_IDE_DISABLE_MDNS !== '1',
+    desktopVersion: process.env.AGENTIC_IDE_DESKTOP_VERSION ?? '0.1.0',
   });
-  const server = new HostDaemonServer(runtime, profileRoot);
+  let server: HostDaemonServer | undefined;
+  let closing = false;
+  const shutdown = async (signal: string) => {
+    if (closing) return;
+    closing = true;
+    process.stdout.write(`[workspace-host] ${signal} received, shutting down\n`);
+    await server?.stop();
+    await runtime.stop();
+    process.exit(0);
+  };
+  server = new HostDaemonServer(runtime, profileRoot, {
+    onShutdown: () => void shutdown('shutdown'),
+  });
   try {
     const { socketPath } = await server.start();
     process.stdout.write(`[workspace-host] ready pid=${process.pid} socket=${socketPath} device=${runtime.deviceId}\n`);
@@ -24,16 +37,6 @@ async function main(): Promise<void> {
     }
     throw error;
   }
-
-  let closing = false;
-  const shutdown = async (signal: string) => {
-    if (closing) return;
-    closing = true;
-    process.stdout.write(`[workspace-host] ${signal} received, shutting down\n`);
-    await server.stop();
-    await runtime.stop();
-    process.exit(0);
-  };
   process.once('SIGINT', () => void shutdown('SIGINT'));
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
   process.once('SIGHUP', () => void shutdown('SIGHUP'));

@@ -13,6 +13,8 @@ export interface LanBackendRuntimeOptions {
   /** Disable mDNS advertisement in tests that connect directly. */
   advertise?: boolean;
   log?: (message: string) => void;
+  serverVersion?: string;
+  updateFeedDir?: string;
 }
 
 /**
@@ -55,7 +57,13 @@ export class LanBackendRuntime {
     const { certificate, backendId } = await profile.load();
     const store = new BackendStore(path.join(options.dataDir, 'backend.db'));
     const serverName = options.serverName ?? 'Agentic AI Box';
-    const backend = new BackendServer({ store, devices: profile, serverName });
+    const backend = new BackendServer({
+      store,
+      devices: profile,
+      serverName,
+      ...(options.serverVersion ? { serverVersion: options.serverVersion } : {}),
+      ...(options.updateFeedDir ? { updateFeedDir: options.updateFeedDir } : {}),
+    });
 
     // Orchestration layer shares the backend's SQLite database and applies
     // approved changes through the connected Workspace Host.

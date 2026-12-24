@@ -39,6 +39,7 @@ import type {
   Task,
   TaskStatus,
   TrustedDeviceInfo,
+  UpdateStatus,
 } from '@agentic-ide/contracts';
 import type {
   RuntimeDetection,
@@ -74,6 +75,8 @@ export interface DesktopProjectInfo {
 }
 
 export interface HostStatus {
+  /** Version of the host daemon build currently running (not the staged update version). */
+  hostVersion: string;
   device: { id: string; name: string; fingerprint: string };
   connection: {
     state: 'offline' | 'connecting' | 'online';
@@ -111,6 +114,10 @@ export type DaemonNotification =
       run: RuntimeRunSummary;
       /** Output chunks not included in earlier notifications; may be empty for state changes. */
       chunks: RuntimeOutputChunk[];
+    }
+  | {
+      type: 'update';
+      status: UpdateStatus;
     };
 
 /**
@@ -120,6 +127,7 @@ export type DaemonNotification =
  */
 export interface DaemonMethods {
   'host.status': { params: Record<string, never>; result: HostStatus };
+  'host.shutdown': { params: Record<string, never>; result: { ok: true } };
   'discovery.refresh': { params: Record<string, never>; result: HostStatus };
   'pairing.begin': { params: { backendId: string } | { host: string; port: number }; result: PairingSummary };
   'pairing.confirm': {
@@ -291,6 +299,14 @@ export interface DaemonMethods {
     params: { projectId: string; query: string; limit?: number };
     result: { symbols: Array<{ id: string; path: string; line: number; name: string; kind: string; signature: string | null }> };
   };
+  'updates.status': { params: Record<string, never>; result: UpdateStatus };
+  'updates.check': { params: Record<string, never>; result: UpdateStatus };
+  'updates.install': { params: { version?: string }; result: UpdateStatus };
+  'updates.cancel': { params: Record<string, never>; result: UpdateStatus };
+  'updates.dismiss': { params: { version?: string }; result: UpdateStatus };
+  'updates.beginRestart': { params: { version?: string }; result: UpdateStatus };
+  'updates.confirmStartup': { params: { version: string }; result: UpdateStatus };
+  'updates.reportStartupFailure': { params: { reason?: string }; result: UpdateStatus };
 }
 
 export type DaemonMethod = keyof DaemonMethods;
@@ -299,6 +315,7 @@ export type DaemonResult<M extends DaemonMethod> = DaemonMethods[M]['result'];
 
 export const daemonParamsSchemas = {
   'host.status': z.object({}).strict(),
+  'host.shutdown': z.object({}).strict(),
   'discovery.refresh': z.object({}).strict(),
   'pairing.begin': z.union([
     z.object({ backendId: z.string().min(1).max(128) }).strict(),
@@ -537,6 +554,14 @@ export const daemonParamsSchemas = {
       limit: z.number().int().min(1).max(100).optional(),
     })
     .strict(),
+  'updates.status': z.object({}).strict(),
+  'updates.check': z.object({}).strict(),
+  'updates.install': z.object({ version: z.string().min(1).max(64).optional() }).strict(),
+  'updates.cancel': z.object({}).strict(),
+  'updates.dismiss': z.object({ version: z.string().min(1).max(64).optional() }).strict(),
+  'updates.beginRestart': z.object({ version: z.string().min(1).max(64).optional() }).strict(),
+  'updates.confirmStartup': z.object({ version: z.string().min(1).max(64) }).strict(),
+  'updates.reportStartupFailure': z.object({ reason: z.string().min(1).max(2000).optional() }).strict(),
 } as const;
 
 export class DaemonError extends Error {

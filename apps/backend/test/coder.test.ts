@@ -39,7 +39,7 @@ beforeEach(async () => {
 
   ollama = new OllamaProvider({
     host: 'http://127.0.0.1:11434',
-    timeoutMs: 30000,
+    timeoutMs: 120_000,
   });
   intelligence = new Intelligence();
   approvals = new ApprovalGateway(db);
@@ -327,7 +327,7 @@ describe('CoderService - Model unavailability', () => {
 });
 
 describe('CoderService - Full pipeline integration', () => {
-  it('completes clarify -> plan -> implement -> approve -> verify', async () => {
+  it('completes clarify -> plan -> implement -> approve -> verify', { timeout: 180_000 }, async () => {
     const { taskId } = createCoderTask('Create a simple greet function');
     await writeFile(
       path.join(projectRoot, 'package.json'),

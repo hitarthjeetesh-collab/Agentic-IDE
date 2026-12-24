@@ -9,11 +9,17 @@ import {
   type FileEntry,
   type HostStatus,
 } from './api';
+import { AIPanel } from './components/AIPanel';
 import { AiBoxPanel } from './components/AiBoxPanel';
 import { CodeEditor } from './components/CodeEditor';
 import { DiffViewer } from './components/DiffViewer';
 import { Explorer } from './components/Explorer';
+import { GlobalSearch } from './components/GlobalSearch';
 import { HistoryPanel, type DiffRequest } from './components/HistoryPanel';
+import { HelperBubble } from './components/HelperBubble';
+import { HelperOrb } from './components/HelperOrb';
+import { RuntimePanel } from './components/RuntimePanel';
+import { UpdateBanner } from './components/UpdateBanner';
 import {
   AlertIcon,
   BoxIcon,
@@ -24,6 +30,7 @@ import {
   FolderIcon,
   HistoryIcon,
   MoonIcon,
+  PlayIcon,
   SaveIcon,
   SparkIcon,
   SunIcon,
@@ -136,6 +143,11 @@ export function App() {
   const [activity, setActivity] = useState<Activity>('explorer');
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [helperSettings, setHelperSettings] = useState<{ askBeforeModify: boolean }>({
+    askBeforeModify: true,
+  });
   const [projectFiles, setProjectFiles] = useState<Record<string, FileEntry[]>>({});
   const [fileErrors, setFileErrors] = useState<Record<string, string | undefined>>({});
   const [tabs, setTabs] = useState<Record<string, string[]>>({});
@@ -199,12 +211,7 @@ export function App() {
         return next;
       });
     } catch (cause) {
-      setFileErrors((previous) => {
-        if (!(projectId in previous)) return previous;
-        const next = { ...previous };
-        delete next[projectId];
-        return next;
-      });
+      setFileErrors((previous) => ({ ...previous, [projectId]: errorMessage(cause) }));
     }
   }, []);
 
@@ -213,6 +220,13 @@ export function App() {
     const timer = window.setInterval(() => void refreshStatus(), 5000);
     return () => window.clearInterval(timer);
   }, [refreshStatus]);
+
+  // Tells Electron's main process that the renderer mounted. After a desktop
+  // update this confirms the new version started cleanly so the host daemon
+  // keeps it; if the renderer never mounts, the previous version is restored.
+  useEffect(() => {
+    api.rendererReady();
+  }, []);
 
   useEffect(() => {
     return api.onNotification((notification) => {
@@ -481,12 +495,22 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.('.cm-editor')) return;
-      if (!activeProjectId || !activeFilePath) return;
-      event.preventDefault();
-      void saveFile(activeProjectId, activeFilePath);
+
+      if (key === 's') {
+        if (target?.closest?.('.cm-editor')) return;
+        if (!activeProjectId || !activeFilePath) return;
+        event.preventDefault();
+        void saveFile(activeProjectId, activeFilePath);
+      } else if (key === 'k') {
+        event.preventDefault();
+        setSearchOpen(true);
+      } else if (key === 'h') {
+        event.preventDefault();
+        setHelperOpen(true);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -552,6 +576,8 @@ export function App() {
         </button>
       </header>
 
+      <UpdateBanner />
+
       <div className="workspace-body">
         <nav className="rail" aria-label="Activity">
           <button
@@ -616,30 +642,245 @@ export function App() {
             activeFilePath={activeFilePath}
             onOpenFile={(path) => void openFile(path)}
           />
-        ) : activity === 'history' ? (
+        ) : activity === 'runtime' ? (
+          <RuntimePanel projectId={activeProjectId} onToast={addToast} />
+        ) : activity === 'ai' ? (
+          <AIPanel projectId={activeProjectId} onClose={() => setActivity('explorer')} onToast={addToast} />
+        ) : (
           <HistoryPanel
             projectId={activeProjectId}
             refreshKey={historyRefreshKey}
             onOpenDiff={setDiffRequest}
             onToast={addToast}
           />
-        ) : activity === 'runtime' ? (
-          <RuntimePanel projectId={activeProjectId} onToast={addToast} />
-        ) : activity === 'ai' ? (
-          <AIPanel
-            status={status}
-            onClose={() => setPanelOpen(false)}
-            onRefresh={(next) => {
-              if (next) {
-                setStatus(next);
-                setHostError(null);
-              } else {
-                void refreshStatus();
-              }
-            }}
-            onToast={addToast}
-            projectId={activeProjectId}
-          />
+        )}
+
+        <main className="editor-pane">
+          {!activeProject ? (
+            <div className="welcome">
+              <div className="welcome-content">
+                <div className="welcome-brand">
+                  <span className="brand-orb large" />
+                  <div>
+                    <h1>Agentic IDE</h1>
+                    <p className="welcome-kicker">Local-first editing · AI on your own box</p>
+                  </div>
+                </div>
+                <p className="welcome-lede">
+                  Open a project and start editing immediately. Your files, Git and history stay on this computer — the
+                  AI Box adds intelligence when you connect it, and never blocks local work.
+                </p>
+                {hostError ? (
+                  <div className="callout danger welcome-error">
+                    <AlertIcon size={16} />
+                    <span>Could not reach the local workspace host: {hostError}</span>
+                    <button type="button" className="btn tiny ghost" onClick={() => void refreshStatus()}>
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+                <div className="welcome-actions">
+                  <button type="button" className="btn primary large" onClick={() => void handleOpenFolder()}>
+                    <FolderOpenIcon size={16} />
+                    Open a Folder
+                  </button>
+                  <button type="button" className="btn large" onClick={() => setPanelOpen(true)}>
+                    <SparkIcon size={16} />
+                    {online ? 'Manage AI Box' : 'Connect an AI Box'}
+                  </button>
+                </div>
+                {status && status.projects.length > 0 ? (
+                  <div className="welcome-recent">
+                    <div className="section-label">Open projects</div>
+                    {status.projects.map((project) => (
+                      <button
+                        key={project.projectId}
+                        type="button"
+                        className="recent-row"
+                        onClick={() => selectProject(project.projectId)}
+                      >
+                        <FolderIcon size={15} />
+                        <span className="recent-name">{project.name}</span>
+                        <span className="recent-path">{project.root}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="welcome-grid">
+                  <div className="welcome-card">
+                    <FilesIcon size={18} />
+                    <div className="welcome-card-title">Edit offline</div>
+                    <p>Saving creates Git-backed history entries without touching your branch or index.</p>
+                  </div>
+                  <div className="welcome-card">
+                    <HistoryIcon size={18} />
+                    <div className="welcome-card-title">Snapshots &amp; diffs</div>
+                    <p>Mark a good state, keep working, and compare any two history entries later.</p>
+                  </div>
+                  <div className="welcome-card">
+                    <BoxIcon size={18} />
+                    <div className="welcome-card-title">Headless AI Box</div>
+                    <p>Discover it on the LAN, verify a one-time code, and install its backend from here.</p>
+                  </div>
+                </div>
+                {status ? (
+                  <div className="welcome-device">
+                    <span>This desktop</span>
+                    <code>{status.device.name}</code>
+                    <code title={status.device.id}>{status.device.fingerprint}</code>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : projectTabs.length === 0 ? (
+            <div className="editor-empty">
+              <div className="editor-empty-inner">
+                <span className="brand-orb medium" />
+                <h2>{activeProject.name}</h2>
+                <p>
+                  Select a file in the Explorer to start editing. Changes are saved with <kbd>Ctrl</kbd> + <kbd>S</kbd>{' '}
+                  and recorded in local history.
+                </p>
+                <div className="editor-empty-actions">
+                  <button type="button" className="btn ghost" onClick={() => setActivity('history')}>
+                    <HistoryIcon size={14} />
+                    View history
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => setPanelOpen(true)}>
+                    <BoxIcon size={14} />
+                    AI Box
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="tab-bar" role="tablist">
+                {projectTabs.map((path) => {
+                  const key = fileKey(activeProjectId!, path);
+                  const file = openFiles[key];
+                  const dirty = file ? file.content !== file.savedContent : false;
+                  const active = path === activeFilePath;
+                  return (
+                    <div key={path} className={`tab${active ? ' active' : ''}`} role="presentation">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className="tab-main"
+                        onClick={() => setActiveFiles((previous) => ({ ...previous, [activeProjectId!]: path }))}
+                        onAuxClick={(event) => {
+                          if (event.button === 1) closeTab(activeProjectId!, path);
+                        }}
+                        title={path}
+                      >
+                        <span className="tab-name">{baseName(path)}</span>
+                        {dirty ? <span className="dirty-dot" title="Unsaved changes" /> : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="tab-close"
+                        onClick={() => closeTab(activeProjectId!, path)}
+                        title="Close tab"
+                      >
+                        <CloseIcon size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="tab-bar-fill" />
+              </div>
+              {activeFile?.error ? (
+                <div className={`editor-banner${activeFile.conflict ? ' conflict' : ''}`}>
+                  <AlertIcon size={14} />
+                  <span>
+                    {activeFile.conflict ? 'The file changed on disk since it was opened. ' : ''}
+                    {activeFile.error}
+                  </span>
+                  <div className="editor-banner-actions">
+                    {activeFile.conflict ? (
+                      <button
+                        type="button"
+                        className="btn tiny"
+                        onClick={() => void reloadFile(activeFile.projectId, activeFile.path)}
+                      >
+                        Reload from disk
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn tiny ghost"
+                      onClick={() => void saveFile(activeFile.projectId, activeFile.path)}
+                      disabled={activeFile.saving}
+                    >
+                      Retry save
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              <div className="editor-surface">
+                {activeFile ? (
+                  activeFile.loading ? (
+                    <div className="editor-empty">
+                      <div className="editor-empty-inner">
+                        <p>Opening {activeFile.path}…</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <CodeEditor
+                      key={fileKey(activeFile.projectId, activeFile.path)}
+                      filename={activeFile.path}
+                      value={activeFile.content}
+                      themeBase={theme.base === 'light' ? 'light' : 'dark'}
+                      onChange={(value) => updateContent(fileKey(activeFile.projectId, activeFile.path), value)}
+                      onSave={() => void saveFile(activeFile.projectId, activeFile.path)}
+                    />
+                  )
+                ) : (
+                  <div className="editor-empty">
+                    <div className="editor-empty-inner">
+                      <p>Choose a file tab to start editing.</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </main>
+
+        {panelOpen ? (
+          status ? (
+            <AiBoxPanel
+              status={status}
+              onClose={() => setPanelOpen(false)}
+              onRefresh={(next) => {
+                if (next) {
+                  setStatus(next);
+                  setHostError(null);
+                } else {
+                  void refreshStatus();
+                }
+              }}
+              onToast={addToast}
+            />
+          ) : (
+            <aside className="ai-panel">
+              <div className="ai-panel-header">
+                <div className="ai-panel-title">
+                  <span className="brand-orb small" />
+                  <span>AI Box</span>
+                </div>
+                <button type="button" className="icon-btn" onClick={() => setPanelOpen(false)} title="Close panel">
+                  <CloseIcon size={16} />
+                </button>
+              </div>
+              <div className="ai-panel-body">
+                <div className="empty-hint">
+                  {hostError ? `Workspace host unavailable: ${hostError}` : 'Connecting to the workspace host…'}
+                </div>
+              </div>
+            </aside>
+          )
         ) : null}
       </div>
 
@@ -664,7 +905,7 @@ export function App() {
               <button
                 type="button"
                 className="statusbar-save"
-                onClick={() => void saveFile(activeProjectId, activeFilePath)}
+                onClick={() => void saveFile(activeFile.projectId, activeFile.path)}
                 title="Save file (Ctrl+S)"
               >
                 <SaveIcon size={12} />
@@ -680,7 +921,7 @@ export function App() {
               {activeFile.revision ? `rev ${activeFile.revision.slice(0, 8)}` : ''}
             </span>
           </>
-        : null}
+        ) : null}
         <span className="statusbar-item muted">UTF-8</span>
         <span className="statusbar-item muted">LF</span>
       </footer>
@@ -698,6 +939,32 @@ export function App() {
           <ToastView key={toast.id} toast={toast} onDismiss={dismissToast} />
         ))}
       </div>
+
+      {/* Helper Orb - always present, click to open conversation */}
+      <HelperOrb
+        onOpen={() => setHelperOpen(true)}
+        onClose={() => setHelperOpen(false)}
+      />
+
+      {/* Helper Conversation Bubble */}
+      {helperOpen && (
+        <HelperBubble
+          isOpen={helperOpen}
+          onClose={() => setHelperOpen(false)}
+          projectId={activeProjectId}
+        />
+      )}
+
+      {/* Global Search Overlay */}
+      <GlobalSearch
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        projectId={activeProjectId}
+        onAskHelper={() => {
+          setSearchOpen(false);
+          setHelperOpen(true);
+        }}
+      />
     </div>
   );
 }

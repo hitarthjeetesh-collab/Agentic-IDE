@@ -63,9 +63,11 @@ function stepStatusClass(status: PlanStep['status']): string {
 }
 
 export function AIPanel({
+  projectId,
   onClose,
   onToast,
 }: {
+  projectId: string | null;
   onClose: () => void;
   onToast: (kind: 'info' | 'success' | 'error', message: string) => void;
 }) {
@@ -73,11 +75,12 @@ export function AIPanel({
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const selectedProjectId = projectId;
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [projectRoots, setProjectRoots] = useState<Map<string, string>>(new Map());
   const [coderGoal, setCoderGoal] = useState('');
   const [helperQuestion, setHelperQuestion] = useState('');
+  const [helperChatQuestion, setHelperChatQuestion] = useState('');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [chatAnswer, setChatAnswer] = useState<string>('');
   const [chatWorking, setChatWorking] = useState(false);
@@ -226,9 +229,9 @@ export function AIPanel({
   );
 
   const handleAsk = useCallback(async () => {
-    if (!selectedProjectId || !helperQuestion.trim() || chatWorking) return;
-    const question = helperQuestion.trim();
-    setHelperQuestion('');
+    if (!selectedProjectId || !helperChatQuestion.trim() || chatWorking) return;
+    const question = helperChatQuestion.trim();
+    setHelperChatQuestion('');
     setChatWorking(true);
     setChatAnswer('');
     const history = [...chatHistory, { role: 'user', content: question } as ChatMessage];
@@ -250,7 +253,7 @@ export function AIPanel({
     } finally {
       setChatWorking(false);
     }
-  }, [selectedProjectId, helperQuestion, chatWorking, chatHistory, onToast]);
+  }, [selectedProjectId, helperChatQuestion, chatWorking, chatHistory, onToast]);
 
   const handleClarify = useCallback(async () => {
     if (!selectedTaskId || !selectedProjectId) return;
@@ -648,8 +651,8 @@ export function AIPanel({
                 <input
                   className="ai-orc-input"
                   placeholder="Ask a question about the project…"
-                  value={helperQuestion}
-                  onChange={(e) => setHelperQuestion(e.target.value)}
+                  value={helperChatQuestion}
+                  onChange={(e) => setHelperChatQuestion(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
@@ -662,7 +665,7 @@ export function AIPanel({
                   type="button"
                   className="btn primary"
                   onClick={handleAsk}
-                  disabled={chatWorking || !helperQuestion.trim()}
+                  disabled={chatWorking || !helperChatQuestion.trim()}
                 >
                   {chatWorking ? <span className="btn-text">Asking…</span> : <span className="btn-text">Ask</span>}
                 </button>

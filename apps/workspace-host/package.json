@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@agentic-ide/contracts": "*",
+    "@agentic-ide/updater": "*",
     "@agentic-ide/rpc": "*",
     "zod": "4.6.7",
     "@agentic-ide/transport-lan": "*"

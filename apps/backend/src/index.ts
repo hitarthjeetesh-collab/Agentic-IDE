@@ -11,3 +11,4 @@ export * from './orchestrator';
 export * from './intelligence';
 export * from './symbol-index';
 export * from './coder-service';
+export * from './update-feed';

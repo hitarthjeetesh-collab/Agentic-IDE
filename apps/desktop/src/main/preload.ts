@@ -24,6 +24,12 @@ const api = {
   copyText(text: string): Promise<void> {
     return ipcRenderer.invoke('clipboard:write', text) as Promise<void>;
   },
+  restartForUpdate(version?: string): Promise<{ ok: boolean; error?: string; code?: string }> {
+    return ipcRenderer.invoke('update:restart', version) as Promise<{ ok: boolean; error?: string; code?: string }>;
+  },
+  rendererReady(): void {
+    ipcRenderer.send('app:rendererReady');
+  },
   appInfo(): Promise<{
     platform: string;
     version: string;

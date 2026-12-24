@@ -15,9 +15,18 @@ import {
 import type {
   BootstrapStatus,
   DiscoveredBackend,
+  SignedReleaseManifest,
+  SystemHealthResult,
   TransportChannel,
   TrustedDeviceInfo,
+  UpdatePackageChunkResult,
+  UpdateStatus,
 } from '@agentic-ide/contracts';
+import {
+  UpdateManager,
+  type TrustedReleaseKey,
+  type UpdateManagerOptions,
+} from '@agentic-ide/updater';
 import { RpcFailure, RpcPeer } from '@agentic-ide/rpc';
 import { BackendClient, type BackendSessionMode, type ConnectionState } from './backend-client';
 import { RuntimeBridge, type RuntimeDetection, type RuntimeOutputChunk, type RuntimeRunSummary } from './runtime-bridge';
@@ -37,6 +46,7 @@ import {
 import { DesktopProfile, type DesktopIdentity } from './desktop-profile';
 import { WorkspaceError } from './errors';
 import { WorkspaceHostService, type OpenedProject } from './host-service';
+import { DESKTOP_RELEASE_KEYS } from './release-keys';
 
 export interface DesktopDiscovery {
   start(): void;
@@ -55,6 +65,26 @@ export interface DesktopRuntimeOptions {
   reconnectMaxMs?: number;
   /** Disable mDNS discovery, for tests or environments where multicast is blocked. */
   discoveryEnabled?: boolean;
+  /** Version of the running desktop build, passed by the Electron main process. */
+  desktopVersion?: string;
+  /** Override the pinned release signing keys (tests only). */
+  releaseKeys?: TrustedReleaseKey[];
+  /** Override the updater platform tag (tests only). */
+  updatePlatform?: string;
+  /** Extra updater overrides used by integration tests. */
+  updateManagerOptions?: Partial<
+    Omit<
+      UpdateManagerOptions,
+      | 'profileRoot'
+      | 'currentVersion'
+      | 'platform'
+      | 'trustedKeys'
+      | 'fetchManifest'
+      | 'fetchChunk'
+      | 'checkAiBox'
+      | 'onChange'
+    >
+  >;
 }
 
 interface PendingState {
@@ -155,6 +185,9 @@ export class DesktopHostRuntime {
   private installInFlight = false;
   private bridge!: RuntimeBridge;
   private bridgeUnsubscribe: (() => void) | undefined;
+  private desktopVersion: string;
+  private readonly hostBuildVersion: string;
+  private updates!: UpdateManager;
 
   private constructor(options: DesktopRuntimeOptions) {
     this.profile = new DesktopProfile(options.profileRoot);
@@ -162,6 +195,8 @@ export class DesktopHostRuntime {
     this.reconnectMaxMs = options.reconnectMaxMs;
     this.discoveryEnabled = options.discoveryEnabled !== false;
     this.injectedDiscovery = options.discovery;
+    this.desktopVersion = options.desktopVersion ?? '0.1.0';
+    this.hostBuildVersion = options.desktopVersion ?? '0.1.0';
   }
 
   static async start(options: DesktopRuntimeOptions): Promise<DesktopHostRuntime> {
@@ -215,6 +250,34 @@ export class DesktopHostRuntime {
     }
     this.profile.saveOpenProjects(restore);
 
+    this.updates = new UpdateManager({
+      profileRoot: options.profileRoot,
+      currentVersion: () => this.desktopVersion,
+      platform: options.updatePlatform ?? `${process.platform}-${process.arch}`,
+      trustedKeys: options.releaseKeys ?? DESKTOP_RELEASE_KEYS,
+      fetchManifest: async (params) => {
+        const result = (await this.updatesRequest('updates.manifest', params)) as { manifest?: unknown } | null;
+        if (!result || result.manifest === null || result.manifest === undefined) return null;
+        return result.manifest as SignedReleaseManifest;
+      },
+      fetchChunk: async (params) =>
+        (await this.updatesRequest('updates.packageChunk', params)) as UpdatePackageChunkResult,
+      checkAiBox: async () => {
+        const client = this.client;
+        if (!client?.isOnline || client.mode !== 'backend') return false;
+        try {
+          const health = (await client.rawRequest('system.health', {}, 5000)) as Partial<SystemHealthResult> | null;
+          return health?.ok === true;
+        } catch {
+          return false;
+        }
+      },
+      onChange: (status) => {
+        this.emit({ type: 'update', status });
+      },
+      ...(options.updateManagerOptions ?? {}),
+    });
+
     this.bridge = new RuntimeBridge();
     this.bridgeUnsubscribe = this.bridge.onUpdate((update) => {
       this.emit({
@@ -267,6 +330,7 @@ export class DesktopHostRuntime {
         }
       : undefined;
     return {
+      hostVersion: this.hostBuildVersion,
       device: {
         id: this.identity.deviceId,
         name: this.identity.name,
@@ -306,6 +370,8 @@ export class DesktopHostRuntime {
       switch (method) {
         case 'host.status':
           return this.buildStatus() as DaemonResult<M>;
+        case 'host.shutdown':
+          return { ok: true } as DaemonResult<M>;
         case 'discovery.refresh':
           this.provider.refresh();
           return this.buildStatus() as DaemonResult<M>;
@@ -493,6 +559,36 @@ export class DesktopHostRuntime {
             ...(p.limit ? { limit: p.limit } : {}),
           })) as unknown as DaemonResult<M>;
         }
+        case 'updates.status':
+          return this.updates.status() as DaemonResult<M>;
+        case 'updates.check':
+          return (await this.updates.checkForUpdates()) as DaemonResult<M>;
+        case 'updates.install': {
+          const p = parsed.data as DaemonParams<'updates.install'>;
+          return this.updates.startInstall(p.version) as DaemonResult<M>;
+        }
+        case 'updates.cancel':
+          return this.updates.cancel() as DaemonResult<M>;
+        case 'updates.dismiss': {
+          const p = parsed.data as DaemonParams<'updates.dismiss'>;
+          return this.updates.dismiss(p.version) as DaemonResult<M>;
+        }
+        case 'updates.beginRestart': {
+          const p = parsed.data as DaemonParams<'updates.beginRestart'>;
+          return this.updates.beginRestart(p.version) as DaemonResult<M>;
+        }
+        case 'updates.confirmStartup': {
+          const p = parsed.data as DaemonParams<'updates.confirmStartup'>;
+          const status = this.updates.confirmStartup(p.version);
+          this.desktopVersion = status.currentVersion;
+          return status as DaemonResult<M>;
+        }
+        case 'updates.reportStartupFailure': {
+          const p = parsed.data as DaemonParams<'updates.reportStartupFailure'>;
+          return this.updates.reportStartupFailure(
+            p.reason ?? 'The relaunched desktop reported a startup failure',
+          ) as DaemonResult<M>;
+        }
         default:
           throw new DaemonError('METHOD_NOT_FOUND', `Unknown method: ${String(method)}`);
       }
@@ -668,6 +764,19 @@ export class DesktopHostRuntime {
     return this.openChannelFor(activeId);
   }
 
+  /**
+   * Sends an update feed request to the connected AI Box backend. Update
+   * packages are streamed in chunks by the backend; the desktop verifies
+   * signatures and hashes locally before staging anything.
+   */
+  private async updatesRequest(method: string, params: unknown): Promise<unknown> {
+    const client = this.client;
+    if (!client || !client.isOnline || client.mode !== 'backend') {
+      throw new DaemonError('UNAVAILABLE', 'Connect to the AI Box backend to check for updates');
+    }
+    return client.rawRequest(method, params, 45_000);
+  }
+
   private ensureClient(): void {
     if (this.client || !this.activeBackendId || this.stopping) return;
     const client = new BackendClient({
@@ -683,6 +792,11 @@ export class DesktopHostRuntime {
         mode: change.state === 'online' ? change.mode ?? null : null,
       };
       this.emit({ type: 'changed', reason: 'connection' });
+      if (change.state === 'online' && change.mode === 'backend' && !this.updates.status().ready) {
+        // Checking the connected AI Box for a newer desktop release is
+        // best-effort and never blocks local editing or AI orchestration.
+        void this.updates.checkForUpdates().catch(() => undefined);
+      }
     });
     this.client = client;
     client.start();
@@ -1053,6 +1167,7 @@ export class DesktopHostRuntime {
       this.bridgeUnsubscribe = undefined;
     }
     await this.bridge.shutdown().catch(() => undefined);
+    this.updates?.dispose();
     this.listeners.clear();
   }
 }

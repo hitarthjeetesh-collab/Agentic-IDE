@@ -175,17 +175,6 @@ export class BootstrapProfile implements PairedDeviceStore {
     }
   }
 
-  revokeDevice(deviceId: string): void {
-    this.removeDevice(deviceId);
-  }
-
-  async openPairingWindow(): Promise<{ code: string; expiresAt: string }> {
-    const code = generatePairingCode();
-    const expiresAt = Date.now() + 120000; // 2 minutes
-    this.pairingWindow = { code, expiresAt };
-    return { code, expiresAt: new Date(expiresAt).toISOString() };
-  }
-
   replaceDevices(devices: PairedDesktop[]): void {
     this.devices.clear();
     for (const device of devices) this.devices.set(device.deviceId, device);

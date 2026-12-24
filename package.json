@@ -17,6 +17,7 @@
     "build:desktop": "npm run build --workspace @agentic-ide/desktop",
     "start:desktop": "npm run start --workspace @agentic-ide/desktop",
     "package:backend": "node apps/backend/scripts/package.mjs",
+    "release:desktop": "tsx apps/desktop/scripts/make-release.mjs",
     "build:all": "npm run package:backend && npm run build:desktop"
   },
   "overrides": {

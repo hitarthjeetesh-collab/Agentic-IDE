@@ -39,6 +39,8 @@ import {
   registerProjectParamsSchema,
   revokeDeviceParamsSchema,
   snapshotParamsSchema,
+  updateManifestParamsSchema,
+  updatePackageChunkParamsSchema,
   workspaceChangedParamsSchema,
   writeFileParamsSchema,
   type Approval,
@@ -70,6 +72,7 @@ import {
 import type { AuthenticatedConnection } from './auth';
 import { EventLog, BackendStore } from './store';
 import { Orchestrator } from './orchestrator';
+import { UpdateFeed } from './update-feed';
 
 interface Session {
   id: string;
@@ -87,6 +90,8 @@ export interface BackendServerOptions {
   serverVersion?: string;
   /** Orchestration layer (Ollama, scheduler, coder, helper, approvals). */
   orchestrator?: Orchestrator;
+  /** Directory containing signed desktop release feeds (manifest + package). */
+  updateFeedDir?: string;
 }
 
 function parse<T>(schema: ZodType<T>, params: unknown): T {
@@ -115,6 +120,7 @@ export class BackendServer {
   private readonly serverVersion: string;
   private readonly serverName: string;
   private readonly devices: PairedDeviceStore | undefined;
+  private readonly updateFeed: UpdateFeed | null;
   public orchestrator: Orchestrator | undefined;
   private pairingWindow: { code: string; expiresAtMs: number } | null = null;
   private closing = false;
@@ -126,6 +132,7 @@ export class BackendServer {
     this.events = new EventLog(options.store);
     this.serverName = options.serverName ?? 'agentic-backend';
     this.serverVersion = options.serverVersion ?? '0.1.0';
+    this.updateFeed = options.updateFeedDir ? new UpdateFeed(options.updateFeedDir) : null;
     this.unsubscribeEvents = this.events.subscribe((event) => this.broadcastEvent(event));
   }
 
@@ -210,11 +217,38 @@ export class BackendServer {
         capabilities: [
           'workspace.rpc.v1',
           'events.sequenced',
+          'system.health.v1',
+          'updates.feed.v1',
           ...(this.orchestrator ? ['orchestration.v1'] : []),
         ],
         resumed,
       };
       return result;
+    });
+
+    peer.register('system.health', () => {
+      if (!session.ready) throw new RpcFailure(errorCodes.unauthorized, 'Handshake required', false);
+      return {
+        ok: true as const,
+        name: this.serverName,
+        version: this.serverVersion,
+        time: new Date().toISOString(),
+      };
+    });
+
+    peer.register('updates.manifest', async (raw) => {
+      if (!session.ready) throw new RpcFailure(errorCodes.unauthorized, 'Handshake required', false);
+      const params = parse(updateManifestParamsSchema, raw);
+      return { manifest: this.updateFeed ? await this.updateFeed.manifest(params) : null };
+    });
+
+    peer.register('updates.packageChunk', async (raw) => {
+      if (!session.ready) throw new RpcFailure(errorCodes.unauthorized, 'Handshake required', false);
+      const params = parse(updatePackageChunkParamsSchema, raw);
+      if (!this.updateFeed) {
+        throw new RpcFailure(errorCodes.unavailable, 'No update feed is configured on this AI Box', false);
+      }
+      return this.updateFeed.packageChunk(params);
     });
 
     peer.register('events.subscribe', (raw) => {
@@ -538,13 +572,11 @@ export class BackendServer {
    * the change applier by the orchestration layer.
    */
   async applyWorkspaceChange(approval: Approval): Promise<void> {
-    console.error(`DEBUG applyWorkspaceChange: ENTERED approvalId=${approval.id}, path=${approval.params.path ?? ''}, contentLen=${String((approval.params as Record<string, unknown>).proposedContent ?? '')}.length}`);
     if (approval.action !== 'write-file') {
       throw new RpcFailure(errorCodes.unavailable, `Action ${approval.action} is not supported by the workspace applier`, false);
     }
     const path = String(approval.params.path ?? '');
     const content = String((approval.params as Record<string, unknown>).proposedContent ?? '');
-    console.error(`DEBUG applyWorkspaceChange: path=${path}, contentLen=${content.length}`);
     const project = this.store.findProjectByHostProjectId(approval.projectId);
     if (!project) throw new RpcFailure(errorCodes.notFound, 'Project is not registered', false);
     const host = this.hostSessions.get(project.hostDeviceId);
@@ -556,7 +588,6 @@ export class BackendServer {
       projectId: project.hostProjectId,
       path,
     })) as { revision: string };
-    console.error(`DEBUG applyWorkspaceChange: got currentFile.revision=${currentFile.revision}, calling writeFile`);
     try {
       await host.peer.rawRequest('workspace.writeFile', {
         projectId: project.hostProjectId,
@@ -569,9 +600,7 @@ export class BackendServer {
         projectId: project.id,
         changes: [{ path, revision: currentFile.revision, actor: 'coder', operationId: approval.id, kind: 'modified' }],
       });
-      console.error(`DEBUG applyWorkspaceChange: writeFile RPC completed for ${path}`);
     } catch (error) {
-      console.error(`applyWorkspaceChange error:`, error instanceof Error ? error.stack : String(error));
       if (error instanceof RpcFailure) throw error;
       throw new RpcFailure(errorCodes.unavailable, 'Workspace request failed', true);
     }

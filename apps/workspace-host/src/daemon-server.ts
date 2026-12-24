@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import net, { type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,14 +79,6 @@ function tokenMatches(expected: string, actual: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function appendFileToTmp(method: string): void {
-  try {
-    appendFileSync('/tmp/opencode/daemon-methods.log', `${method}\n`, { encoding: 'utf8' });
-  } catch {
-    // best-effort debug
-  }
-}
-
 function processAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -114,6 +106,7 @@ export class HostDaemonServer {
   constructor(
     readonly runtime: DesktopHostRuntime,
     private readonly profileRoot: string,
+    private readonly options: { onShutdown?: () => void } = {},
   ) {
     this.paths = daemonPaths(profileRoot);
     this.token = randomBytes(32).toString('base64url');
@@ -242,7 +235,6 @@ export class HostDaemonServer {
   private async handleRequest(connection: Connection, id: string, method: string, params: unknown): Promise<void> {
     let response: DaemonResponse;
     try {
-      await appendFileToTmp(method);
       const call = this.runtime.call.bind(this.runtime) as (method: string, params: unknown) => Promise<unknown>;
       const result = await call(method, params ?? {});
       response = { id, ok: true, result };
@@ -259,6 +251,10 @@ export class HostDaemonServer {
       }
     }
     this.send(connection, response);
+    if (method === 'host.shutdown') {
+      // Let the response flush before the daemon removes its socket and exits.
+      setTimeout(() => this.options.onShutdown?.(), 60);
+    }
   }
 
   private send(connection: Connection, message: DaemonServerMessage): void {

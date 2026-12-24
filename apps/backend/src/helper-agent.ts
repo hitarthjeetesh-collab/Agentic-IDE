@@ -81,17 +81,13 @@ export class HelperAgent {
           { projectId: params.projectId ?? '', query: params.question, limit: 10 },
           projectRoot,
         );
-        console.error(`DEBUG ask: projectRoot=${projectRoot}, query=${params.question}, symbols found=${intelResult.symbols.length}`);
-        intelResult.symbols.forEach(s => console.error(`DEBUG ask: symbol=${s.name}, path=${s.path}, kind=${s.kind}`));
         if (intelResult.symbols.length > 0) {
           context = '\n\nRelevant project symbols:\n' +
             intelResult.symbols.map((s) => `- ${s.name} (${s.kind}) in ${s.path}:${s.line}`).join('\n');
         }
       } catch {
-        console.error(`DEBUG ask: intelligence.query error`);
+        // Project intelligence is best-effort context; answer without it.
       }
-    } else {
-      console.error(`DEBUG ask: no projectRoot`);
     }
 
     const model = params.model ?? (await this.defaultModel());

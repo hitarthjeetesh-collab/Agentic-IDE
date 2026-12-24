@@ -1,7 +1,11 @@
 import type { ChatMessage, ModelInfo } from '@agentic-ide/contracts';
 
 const DEFAULT_HOST = 'http://127.0.0.1:11434';
-const REQUEST_TIMEOUT_MS = 30_000;
+// CPU inference on the Jetson can spend tens of seconds on a cold model load
+// and generation, so chat requests get a generous budget. Availability probes
+// stay short so an unhealthy Ollama does not stall status checks.
+const REQUEST_TIMEOUT_MS = 120_000;
+const AVAILABILITY_TIMEOUT_MS = 10_000;
 
 export interface OllamaOptions {
   host?: string;
@@ -66,7 +70,10 @@ export class OllamaProvider {
     }
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(
+        () => controller.abort(),
+        Math.min(this.timeoutMs, AVAILABILITY_TIMEOUT_MS),
+      );
       const response = await fetch(`${this.host}/api/tags`, {
         signal: controller.signal,
         headers: { Accept: 'application/json' },

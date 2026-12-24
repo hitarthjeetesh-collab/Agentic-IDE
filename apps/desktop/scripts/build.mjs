@@ -1,6 +1,6 @@
 import { build as esbuild } from 'esbuild';
 import { build as viteBuild } from 'vite';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const desktopRoot = path.resolve(import.meta.dirname, '..');
@@ -43,6 +43,29 @@ await viteBuild({
   configFile: path.join(desktopRoot, 'vite.config.ts'),
   logLevel: 'info',
 });
+
+// Version metadata and a small health-check entry point are part of every
+// desktop build and release package. The updater runs health.cjs against a
+// staged release before activating it.
+const desktopPackage = JSON.parse(readFileSync(path.join(desktopRoot, 'package.json'), 'utf8'));
+writeFileSync(path.join(dist, 'version.json'), `${JSON.stringify({ version: desktopPackage.version }, null, 2)}\n`);
+writeFileSync(
+  path.join(dist, 'package.json'),
+  `${JSON.stringify(
+    {
+      name: 'agentic-ide-desktop',
+      version: desktopPackage.version,
+      private: true,
+      type: 'commonjs',
+      main: 'main.cjs',
+    },
+    null,
+    2,
+  )}\n`,
+);
+// Keep health.cjs as a real source file so escape sequences (newlines, regex
+// escapes) are not mangled by an outer template literal.
+copyFileSync(path.join(desktopRoot, 'src/health.cjs'), path.join(dist, 'health.cjs'));
 
 // Bundle the newest built AI backend artifact so first-time AI Box setup works
 // from the desktop app without asking the user to build anything.

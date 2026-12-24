@@ -438,8 +438,6 @@ Rules:
       warnings: [],
     };
 
-    console.error(`DEBUG applyApprovedChange: calling changeApplier for ${approvalId}, changeApplier type: ${typeof this.changeApplier}`);
-
     await this.changeApplier({
       id: approval.id,
       action: approval.action,
@@ -447,7 +445,6 @@ Rules:
       projectId: approval.projectId,
     });
 
-    console.error(`DEBUG applyApprovedChange: changeApplier completed for ${approvalId}`);
     this.approvals.decide(approvalId, 'approved', 'user');
 
     // If this was the task's awaiting approval, check if more approvals remain.
@@ -801,8 +798,6 @@ Return JSON with key "changes": array of {path, changeType: "create"|"modify"|"d
         { role: 'user', content: `Step: ${step.label}\n${step.description}\nGoal: ${task.description}\n` },
       ],
     });
-
-    console.error(`DEBUG MODEL RESPONSE for step "${step.label}": ${response.message.content}`);
 
     let parsed: { changes?: unknown } = {};
     try {

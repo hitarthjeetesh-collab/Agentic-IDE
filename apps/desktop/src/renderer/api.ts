@@ -1,4 +1,4 @@
-import type { DiscoveredBackend } from '@agentic-ide/contracts';
+import type { DiscoveredBackend, UpdateAvailableInfo } from '@agentic-ide/contracts';
 import type {
   DaemonMethod,
   DaemonNotification,
@@ -54,6 +54,15 @@ export type {
   TrustedBackendSummary,
 } from '@agentic-ide/workspace-host';
 
+export type {
+  UpdateAvailableInfo,
+  UpdateFailureInfo,
+  UpdateHistoryEntry,
+  UpdateProgress,
+  UpdateReadyInfo,
+  UpdateStatus,
+} from '@agentic-ide/contracts';
+
 interface IpcResponse {
   ok: boolean;
   result?: unknown;
@@ -66,6 +75,8 @@ interface AgenticBridge {
   openDirectory(): Promise<string | null>;
   openFile(): Promise<string | null>;
   copyText(text: string): Promise<void>;
+  restartForUpdate(version?: string): Promise<{ ok: boolean; error?: string; code?: string }>;
+  rendererReady(): void;
   appInfo(): Promise<{
     platform: string;
     version: string;
@@ -127,6 +138,12 @@ export const api = {
   },
   appInfo() {
     return window.agentic.appInfo();
+  },
+  restartForUpdate(version?: string) {
+    return window.agentic.restartForUpdate(version);
+  },
+  rendererReady(): void {
+    window.agentic.rendererReady();
   },
 };
 

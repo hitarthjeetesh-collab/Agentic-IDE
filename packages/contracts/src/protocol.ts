@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import type {
+  SignedReleaseManifest,
+  SystemHealthResult,
+  UpdateManifestParams,
+  UpdatePackageChunkParams,
+  UpdatePackageChunkResult,
+} from './update';
 
 /**
  * Increment this only for breaking wire changes. Additive changes are expressed
@@ -78,6 +85,21 @@ export interface RpcMethods {
   'system.hello': {
     params: HelloParams;
     result: HelloResult;
+  };
+  /** Lightweight readiness probe used by the Desktop updater health check. */
+  'system.health': {
+    params: Record<string, never>;
+    result: SystemHealthResult;
+  };
+  /** Release feed served by the AI Box to connected desktops. */
+  'updates.manifest': {
+    params: UpdateManifestParams;
+    result: { manifest: SignedReleaseManifest | null };
+  };
+  /** Chunked package download for the release described by updates.manifest. */
+  'updates.packageChunk': {
+    params: UpdatePackageChunkParams;
+    result: UpdatePackageChunkResult;
   };
   'projects.register': {
     params: RegisterProjectParams;

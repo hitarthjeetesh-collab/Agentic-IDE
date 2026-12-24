@@ -1,0 +1,7 @@
+{
+  "warning": "Development release signing key for local Agentic IDE builds. Replace with an offline production key before distributing installers.",
+  "keyId": "f042e5d1bf0687cd",
+  "algorithm": "ed25519",
+  "publicKey": "MCowBQYDK2VwAyEA2G9IIUiMk/7fh5Cb8r2dx3E8h98NjK8QKpywkgdR/IM=",
+  "privateKey": "MC4CAQAwBQYDK2VwBCIEIEgg65KMlNKcFMcWiT/Da3dq8EnaVvE6B2Ynp3bWDKk9"
+}

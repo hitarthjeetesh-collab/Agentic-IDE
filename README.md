@@ -2,7 +2,7 @@
 
 An agentic development environment designed around local inference, durable execution and clear authority boundaries. The initial deployment targets Windows 11 x64 desktops and a headless NVIDIA Jetson Orin NX running Ubuntu 22.04 / JetPack 6, with Ollama planned as the first inference provider.
 
-This repository is under active construction. Local editing, Git-backed history and the headless AI Box setup path are implemented and verified; AI orchestration (tasks, Coder, Helper, Ollama, verification runner) and off-LAN transport are not implemented yet.
+This repository is under active construction. Local editing, Git-backed history, the headless AI Box setup path, AI orchestration (Coder, read-only Helper, Ollama, approvals, verification) and transactional desktop updates served by the connected AI Box are implemented and verified on Linux aarch64. Off-LAN transport, installers/code signing and Windows verification remain in progress.
 
 ## Current implementation status
 
@@ -12,6 +12,8 @@ Implemented and tested:
   - Explorer with multiple projects, tabs, syntax highlighting for common languages, save (`Ctrl+S`), conflict detection and reload, offline-safe editing.
   - Git-backed history panel with save/baseline entries, diff viewing and snapshots.
   - AI Box panel: local-network discovery, 8-digit PAKE pairing with retry, built-in backend bundle upload with progress, trusted desktop listing, pairing windows, revocation and reconnect status.
+  - AI panel: Coder tasks (clarify → plan → implement → verify → repair), read-only Helper orb/bubble with project-aware explanations, separate Helper history/settings and global search with “Ask Helper”.
+  - Transactional desktop updates from the connected AI Box: non-intrusive “Update Available” banner with versions/progress/restart notice, signed manifest and SHA-256 package verification, staged install, health checks including AI Box connectivity, automatic rollback with preserved diagnostics, and restart/redirect into the active version.
   - Obsidian (dark) and Frost (light) themes generated from the design-system tokens.
   - Sandboxed preload; the renderer has no Node or filesystem access.
 - **Workspace Host** (`apps/workspace-host`):
@@ -38,6 +40,11 @@ Implemented and tested:
   - RPC server with verified connection identities, host-only project registration, capability checks and reverse workspace calls.
   - Pairing windows, trusted device listing/revocation and setup code persistence.
   - Explicit `UNAVAILABLE` errors when the desktop Host is offline.
+  - Signed desktop update feed (`updates.feed.v1`): `updates.manifest` and bounded `updates.packageChunk` serving from `<AGENTIC_UPDATE_FEED_DIR>/<product>/<platform>/`, plus `system.health` for post-update connectivity checks. The backend only transports signed bytes; verification happens on the desktop.
+- **Transactional desktop updater** (`packages/updater`):
+  - Discovery, download, verification, staging, health checking, activation, restart confirmation and rollback are separate phases owned by the Workspace Host.
+  - Ed25519 release keys are pinned fail-closed in `apps/workspace-host/src/release-keys.ts`; manifests, package SHA-256, extracted file hashes and safe tar entries are verified before activation.
+  - Managed version directories under `<profile>/updates/versions` never overwrite the active install or user data. State, history, diagnostics and startup journal are written atomically; locks prevent concurrent updates; startup recovery rolls back interrupted or unhealthy updates and reuses the same infrastructure intended for a future AI Box self-updater.
 - **AI Orchestration** (`apps/backend`):
   - **Ollama provider** (`ollama.ts`): `isAvailable()`, `listModels()`, `chat()` — HTTP client for a local Ollama instance with graceful degradation when unavailable.
   - **Sequential scheduler** (`scheduler.ts`): FIFO task queue per project (queued → running → terminal), SQLite-persisted, in-flight tasks marked failed on restart.
@@ -51,7 +58,8 @@ Implemented and tested:
 Not implemented yet (scope, not hidden behind placeholders):
 
 - **Off-LAN transport** (relay/NAT traversal without manual networking): only the `TransportProvider` abstraction exists.
-- **Cross-platform installers, code signing and auto-update** for the desktop app; packaged Electron app currently runs from `dist/` in development.
+- **Cross-platform installers and code signing** for the desktop app; the packaged Electron app currently runs from `dist/` in development, and packaged builds still need installer-level version swapping. The update flow was verified live on Linux aarch64 (including rollback, daemon handoff and old-shortcut redirect); Windows still needs verification.
+- **AI Box self-update**: the shared updater/integrity/progress/history infrastructure is designed to be reusable, but the bootstrap agent does not self-update yet.
 - **Windows/macOS build verification**: code is written portably (named pipe, path handling), but only Linux aarch64 was exercised in this environment.
 - **Helper adaptations beyond package scripts**: additional Node/Python run/build/lint/test adapters for the Runtime Bridge.
 
@@ -68,9 +76,14 @@ npm test
 npm run package:backend
 npm run build:desktop
 
+# Sign a desktop update feed for the connected AI Box (default: release-feed/)
+npm run release:desktop -- --version 0.2.0 --platform linux-arm64
+
 # Run the Electron app (host daemon starts automatically)
 npm run start:desktop
 ```
+
+`npm run release:desktop` signs the feed with the development key in `release/` (see `release/README.md`; replace it with an offline production key before distributing). Copy the generated `<product>/<platform>/` directory into the AI Box update feed directory, or point the backend at it with `AGENTIC_UPDATE_FEED_DIR`.
 
 On Linux without a display, Electron can be exercised with `--ozone-platform=headless --disable-gpu` and remote debugging; this is how the UI flows were verified during development.
 
@@ -131,6 +144,8 @@ packages/
   rpc/              Transport-neutral RPC peer and WebSocket channel (test/dev gateway)
   transport-lan/    TLS + PAKE pairing, trusted connections, mDNS discovery
   design-system/    Theme schema, tokens and CSS variable generation
+  updater/          Transactional desktop update engine, signing and archive verification
+release/            Development release signing key and feed workflow documentation
 docs/
   architecture.md   Target architecture and ownership map
   adr/              Architecture decision records

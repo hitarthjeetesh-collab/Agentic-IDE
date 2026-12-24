@@ -14,8 +14,8 @@ presentation                       host lifecycle                  files, Git, t
 ```
 
 - **Electron renderer** presents state and sends user intents. It has no Node access, filesystem access or authoritative business state. All requests go through a sandboxed preload bridge.
-- **Electron main** starts/reuses the background Host daemon, forwards typed daemon requests, sends daemon notifications to the renderer, owns native dialogs and exposes the location of the built-in backend bundle.
-- **Workspace Host** is a headless per-user daemon that runs independently of the UI window. It is the authority for project files, Git state, terminals/tests (planned), local platform configuration, desktop identity, trust and pairing. Closing the UI does not stop the AI Box connection.
+- **Electron main** starts/reuses the background Host daemon, forwards typed daemon requests, sends daemon notifications to the renderer, owns native dialogs, reports its build version, performs the daemon version handoff after an update, and relaunches/redirects into the active version directory. It also exposes the location of the built-in backend bundle.
+- **Workspace Host** is a headless per-user daemon that runs independently of the UI window. It is the authority for project files, Git state, terminals/tests (planned), local platform configuration, desktop identity, trust, pairing and the transactional updater. Closing the UI does not stop the AI Box connection.
 - **AI Backend** is one deployable Node.js process on the AI Box. It is the authority for tasks, orchestration checkpoints, agent context, project intelligence, approvals, event history and model state. It has no direct project-filesystem access.
 - **Bootstrap agent** is a minimal temporary service on an unconfigured AI Box. It has no SQLite, Ollama or orchestration dependencies. It pairs desktops using a restricted claim protocol, accepts a verified backend bundle, then hands identity and trust to the installed backend on the same host/port.
 - **Workspace Provider** is the only boundary through which AI work reads or changes a project. Today the Host implements it; a future AI Box-hosted workspace can implement the same contract without changing orchestration.
@@ -72,6 +72,9 @@ The preload exposes `rawRequest` returning `{ ok, result, error }` envelopes. Th
 | Desktop Ed25519 identity, trusted AI Boxes, pinned certificates | Workspace Host | Local owner-only profile |
 | AI Box TLS identity, trusted desktops, setup code | Bootstrap agent, then installed backend | Owner-only identity/device/setup files, provisioned across handoff |
 | Installed backend bundle | Bootstrap agent | Versioned `installs/<version>` directories |
+| Desktop update state, active/previous version dirs, pending restart | Workspace Host (`UpdateManager`) | `<profile>/updates/` (`state.json`, `versions/`, journal, lock, downloads/staging) |
+| Desktop update history and diagnostics | Workspace Host (`UpdateManager`) | `<profile>/updates/history.jsonl`, `<profile>/updates/diagnostics/<transactionId>.json` |
+| Signed desktop release manifest and package | AI Box administrator / backend feed | `<AGENTIC_UPDATE_FEED_DIR>/<product>/<platform>/` (served read-only over RPC) |
 | Projects known to the AI Box, events | AI Backend | SQLite WAL (`synchronous=FULL`) |
 | Tasks, scheduler, agent context, plans, findings | AI Backend | SQLite WAL + blob store (planned) |
 | OS credential-store integration | Each device | Planned; current files are mode 0600 with atomic writes |
@@ -115,11 +118,21 @@ Known limitation: Git capture respects `.gitignore` and excludes `node_modules`.
 - Styling uses CSS custom properties generated from `packages/design-system` themes (Obsidian default, Frost light).
 - Offline behavior is explicit: when the AI Box is unreachable, the status pill and AI Box panel show connecting/offline and state that AI features are unavailable while local editing, saves, history, snapshots and diffs continue.
 
+## Desktop updates
+
+The desktop updater is split between the AI Box (which only serves bytes) and the Workspace Host (which owns every decision).
+
+- **Discovery**: the connected AI Box backend exposes `updates.manifest` and `updates.packageChunk` (`updates.feed.v1`) from `<AGENTIC_UPDATE_FEED_DIR>/<product>/<platform>/`. The Host's `UpdateManager` checks automatically when the backend comes online and exposes `updates.check`, `updates.install`, `updates.cancel`, `updates.dismiss`, `updates.beginRestart`, `updates.confirmStartup` and `updates.reportStartupFailure` over the daemon socket, with `update` notifications to the renderer.
+- **Verification**: release manifests are canonical JSON signed with Ed25519 using keys pinned in `apps/workspace-host/src/release-keys.ts` (empty/mismatched key sets fail closed). The package SHA-256, every extracted file hash, entry paths and tar entry types, and a staged `health.cjs` check are verified before activation.
+- **Isolation and activation**: packages extract into new directories under `<profile>/updates/versions`, never over the active install or user data. The active directory is committed atomically in `state.json`; the previous install stays available for rollback. The Host persists a pending-restart record, the renderer shows a non-intrusive “Update Available” strip, and Electron main relaunches into the staged version (dev/dist build), hands the daemon over to the new version via `host.shutdown`, and confirms startup from the renderer.
+- **Health checks and rollback**: checks cover executable essential files, AI Box communication and startup confirmation within a grace window. Any failure writes diagnostics, records history, restores the previous active version and reports exactly: “Oops, the update didn't work. We've restored your previous version. Would you like to try again?”. Diagnostics and history are preserved even when the active version writes fail, and interrupted installs/power loss are recovered on daemon startup; a lock prevents concurrent updates.
+- **Scope**: the development release key lives in `release/` and is documented in `release/README.md`; production signing keys must replace it offline. Packaged Electron builds need installer-level version swapping, and the shared updater infrastructure is intended for a future AI Box self-updater. See ADR 0007.
+
 ## Next architectural work
 
-1. AI orchestration in the backend: capability gateway, sequential scheduler, Coder pipeline, Helper (read-only), checkpoint/recovery, verification runner and Node/TypeScript adapters.
-2. Runtime Bridge and Node/TypeScript project adapters on the Host: project detection, run/build/lint/test commands with explicit capabilities and workspace isolation.
-3. Ollama provider: model discovery, streaming generation, resource controls for Jetson Orin NX 16GB and offline-unavailable UX.
-4. Off-LAN transport: relay/NAT traversal behind `TransportProvider` reusing the same pairing and reconnect authentication, with no manual networking steps.
-5. Packaging: cross-target backend bundles, Electron installers for Windows 11 x64, code signing, auto-update and service installation for the bootstrap agent.
-6. Project intelligence: symbol index, dependency graph, test mapping and context selection.
+1. **Off-LAN transport**: relay/NAT traversal behind `TransportProvider` reusing the same pairing and reconnect authentication, with no manual networking steps.
+2. **Packaging and distribution**: cross-target backend bundles built on the target architecture, Electron installers for Windows 11 x64 and Linux, code signing, installer-level in-place version swap, and service installation for the bootstrap agent.
+3. **AI Box self-update**: reuse the updater discovery, signed manifest, integrity, progress and history infrastructure without changing the bootstrap trust model.
+4. **Cross-platform verification**: exercise the desktop update, daemon handoff, redirect and rollback flows on Windows and Linux x64 in addition to the current Linux aarch64 validation.
+5. **Inference and verification extensions**: streaming model control/resource limits for Jetson Orin NX 16GB, and additional Node/Python verification adapters beyond package scripts.
+6. **Recovery-layer refinement**: capture ignored project state into the recovery journal alongside verification snapshots.

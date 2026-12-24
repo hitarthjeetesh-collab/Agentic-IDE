@@ -12,9 +12,13 @@ async function main(): Promise<void> {
   const port = Number.parseInt(process.env.AGENTIC_BACKEND_PORT ?? '47821', 10);
   const host = process.env.AGENTIC_BACKEND_HOST ?? '0.0.0.0';
   const serverName = process.env.AGENTIC_BACKEND_NAME ?? 'Agentic AI Box';
+  const serverVersion = process.env.AGENTIC_BACKEND_VERSION ?? '0.1.0';
+  const updateFeedDir = process.env.AGENTIC_UPDATE_FEED_DIR ?? path.join(dataDir, 'update-feed');
   const runtime = await LanBackendRuntime.start({
     dataDir,
     serverName,
+    serverVersion,
+    updateFeedDir,
     host,
     port: Number.isInteger(port) ? port : 47821,
     advertise: !envFlag('AGENTIC_DISABLE_MDNS'),
@@ -25,6 +29,7 @@ async function main(): Promise<void> {
       `[ai-box] ${serverName} is ready`,
       `[ai-box] port=${runtime.port} backendId=${runtime.backendId} fingerprint=${runtime.fingerprint}`,
       `[ai-box] data=${dataDir}`,
+      `[ai-box] update feed=${updateFeedDir}`,
       `[ai-box] paired desktops=${runtime.profile.listDevices().length}`,
       '',
     ].join('\n'),

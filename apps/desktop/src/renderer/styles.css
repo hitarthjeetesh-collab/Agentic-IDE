@@ -2108,6 +2108,154 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+/* ---------------------------------------------------------------- update strip */
+.update-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--ai-color-accent-primary) 9%, var(--ai-color-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--ai-color-accent-primary) 32%, var(--ai-color-border-subtle));
+  color: var(--ai-color-text-primary);
+  font-size: var(--ai-typography-size-sm);
+  user-select: none;
+}
+
+.update-strip > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ai-color-accent-primary);
+}
+
+.update-strip-ready {
+  background: color-mix(in srgb, var(--ai-color-success) 9%, var(--ai-color-surface));
+  border-bottom-color: color-mix(in srgb, var(--ai-color-success) 34%, var(--ai-color-border-subtle));
+}
+
+.update-strip-ready > svg {
+  color: var(--ai-color-success);
+}
+
+.update-strip-failed {
+  background: color-mix(in srgb, var(--ai-color-danger) 9%, var(--ai-color-surface));
+  border-bottom-color: color-mix(in srgb, var(--ai-color-danger) 34%, var(--ai-color-border-subtle));
+}
+
+.update-strip-failed > svg {
+  color: var(--ai-color-danger);
+}
+
+.update-strip-progress > svg {
+  color: var(--ai-color-info);
+}
+
+.update-strip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.update-strip-text strong {
+  font-weight: var(--ai-typography-weight-semibold);
+}
+
+.update-strip-text > span {
+  color: var(--ai-color-text-secondary);
+  line-height: 1.4;
+}
+
+.update-strip-failure-message {
+  color: var(--ai-color-text-primary) !important;
+  font-weight: var(--ai-typography-weight-medium);
+}
+
+.update-strip-error {
+  color: var(--ai-color-danger) !important;
+  font-size: var(--ai-typography-size-xs);
+}
+
+.update-strip-details {
+  margin-top: 2px;
+  color: var(--ai-color-text-muted);
+  font-size: var(--ai-typography-size-xs);
+}
+
+.update-strip-details summary {
+  cursor: pointer;
+  color: var(--ai-color-text-secondary);
+  width: fit-content;
+}
+
+.update-strip-details > div {
+  margin-top: 3px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.update-strip-diagnostics {
+  font-family: var(--ai-typography-font-mono);
+  font-size: 10.5px;
+}
+
+.update-strip-percent {
+  flex: none;
+  align-self: center;
+  color: var(--ai-color-text-muted);
+  font-family: var(--ai-typography-font-mono);
+  font-size: var(--ai-typography-size-xs);
+  min-width: 34px;
+  text-align: right;
+}
+
+.update-progress-track {
+  height: 4px;
+  margin-top: 3px;
+  max-width: 560px;
+  border-radius: var(--ai-radius-full);
+  background: color-mix(in srgb, var(--ai-color-text-primary) 10%, transparent);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ai-color-accent-primary);
+  transition: width 120ms ease-out;
+}
+
+.update-progress-fill.indeterminate {
+  width: 38%;
+  animation: update-progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes update-progress-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.update-strip-spin {
+  animation: update-spin 1.1s linear infinite;
+}
+
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.update-strip > .btn {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------- statusbar */
 
 .statusbar {
